@@ -1342,13 +1342,18 @@ window.__bobTests.push((t) => {
 /* ================= UI (Tasks 12-13) ================= */
 BOB.state = JSON.parse(JSON.stringify(BOB.DEFAULT_COLUMN));
 BOB._num = (v,fb)=>{ const n=parseFloat(v); return isFinite(n)?n:fb; };
+// Wind is entered in mph; the engine works in kt.
+BOB.KT_PER_MPH = 1/1.15078;
+BOB.ktToMph = kt=>Math.round(kt*1.15078);
 
 BOB.buildInputs = function(){
   const R=BOB.RANGES;
   const rows = BOB.LEVELS.map(l=>{
     const v=BOB.state.levels[l.key];
     const cell=(f,val)=>`<input data-lvl="${l.key}" data-f="${f}" type="number" `
-      +`min="${R[f].min}" max="${R[f].max}" step="${R[f].step}" value="${val}" `
+      +(f==='ws'
+        ? `min="0" max="${BOB.ktToMph(R.ws.max)}" step="1" value="${BOB.ktToMph(val)}" `
+        : `min="${R[f].min}" max="${R[f].max}" step="${R[f].step}" value="${val}" `)
       +`style="width:64px;background:var(--panel2);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:3px">`;
     return `<tr><td style="color:var(--ink2)">${BOB.L(l.label)}</td>`
       +`<td>${cell('t',v.t)}</td><td>${cell('p',v.p)}</td><td>${cell('ws',v.ws)}</td><td>${cell('wd',v.wd)}</td></tr>`;
@@ -1363,7 +1368,7 @@ BOB.buildInputs = function(){
   return `
     <h2 class="sec">${BOB.L('Atmospheric column')}</h2>
     <table style="border-collapse:collapse;font-size:12px">
-      <tr style="color:var(--head)"><td></td><td>°F</td><td>mb</td><td>kt</td><td>${BOB.L('dir')}</td></tr>
+      <tr style="color:var(--head)"><td></td><td>°F</td><td>mb</td><td>mph</td><td>${BOB.L('dir')}</td></tr>
       ${rows}
     </table>
     <h2 class="sec">${BOB.L('Soil temperature (°F)')}</h2>
@@ -1384,7 +1389,8 @@ BOB.readInputs = function(root){
   root = root || document;
   root.querySelectorAll('input[data-lvl]').forEach(inp=>{
     const lvl=inp.getAttribute('data-lvl'), f=inp.getAttribute('data-f');
-    BOB.state.levels[lvl][f]=BOB._num(inp.value, BOB.state.levels[lvl][f]);
+    const cur=BOB.state.levels[lvl][f];
+    BOB.state.levels[lvl][f]= f==='ws' ? BOB._num(inp.value, BOB.ktToMph(cur))*BOB.KT_PER_MPH : BOB._num(inp.value, cur);
   });
   root.querySelectorAll('input[data-soil]').forEach(inp=>{
     BOB.state.soil[inp.getAttribute('data-soil')]=BOB._num(inp.value, 32);
@@ -1404,6 +1410,18 @@ BOB.randomColumn = function(){
            moisture:Math.round(rnd(0,100)), region:(function(){ const rs=BOB.regionsAvailable(); return rs[Math.floor(Math.random()*rs.length)].key; })() };
 };
 
+window.__bobTests.push((t) => {
+  t('wind inputs are mph, engine stays kt', (function(){
+    const saved=JSON.stringify(BOB.state);
+    const box=document.createElement('div'); box.innerHTML=BOB.buildInputs();
+    const eye=box.querySelector('input[data-lvl="eye"][data-f="ws"]');
+    const shown=+eye.value===BOB.ktToMph(BOB.state.levels.eye.ws) && /<td>mph<\/td>/.test(box.innerHTML);
+    eye.value='46'; BOB.readInputs(box);
+    const kt=BOB.state.levels.eye.ws, ok=Math.abs(kt-46/1.15078)<1e-9 && BOB.ktToMph(kt)===46;
+    BOB.state=JSON.parse(saved);
+    return shown && ok;
+  })());
+});
 window.__bobTests.push((t) => {
   t('buildInputs emits column table + region select', (function(){
     const html=BOB.buildInputs();
