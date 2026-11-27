@@ -399,6 +399,12 @@ window.__bobTests.push((t) => {
   t('severe forecast 0..5 scale', (function(){const f=F(s);return f.type==='severe'&&f.unit==='EF'&&f.value>=0&&f.value<=5;})());
   let co=clone(); co.levels.eye.t=-15; co.moisture=5; co.soil.skin=5;
   t('coldoutbreak value is a temperature', (function(){const f=F(co);return f.type==='coldoutbreak'&&f.unit==='°F'&&f.value<20;})());
+  t('peak gust is in mph', (function(){
+     const d={windPot:50};
+     const v=BOB.forecast({levels:BOB.DEFAULT_COLUMN.levels, soil:BOB.DEFAULT_COLUMN.soil, region:'splains'}, d, {dominant:'highwind'});
+     return v.unit==='mph' && v.value===Math.round((20+50*0.9)*1.15078)
+       && BOB.severityFor('highwind',58,'splains').tier==='High Wind' && BOB.severityFor('highwind',57,'splains').tier==='Windy';
+  })());
 });
 
 window.__bobTests.push((t, approx) => {
@@ -600,7 +606,7 @@ window.__bobTests.push((t, approx) => {
   t('unknown tier ranks -1', BOB.tierRank('icestorm','Megastorm')===-1);
   t('every tier severityFor returns has a rank', (function(){
      const probes={snowstorm:[0,3,8,15,30,50,200], icestorm:[0,.15,.3,.7,2], rainflood:[0,2,4,7,12],
-       severe:[0,1,2,3,4,5], highwind:[10,40,55,70,90], coldoutbreak:[50,20,0,-10,-40]};
+       severe:[0,1,2,3,4,5], highwind:[10,45,65,80,105], coldoutbreak:[50,20,0,-10,-40]};
      return Object.keys(probes).every(ty=>probes[ty].every(v=>BOB.tierRank(ty,BOB.severityFor(ty,v,'umidw').tier)>=0));
   })());
 });
@@ -685,7 +691,7 @@ BOB.classify = function(diag, regionKey){
 // report card never reads "8.0 in → 11.07 in". Ice accretion is the one quantity that
 // genuinely needs hundredths; everything else in inches is reported in tenths.
 BOB._roundFor = function(type, unit, v){
-  if (unit === 'kt') return Math.round(v);
+  if (unit === 'mph') return Math.round(v);
   if (type === 'icestorm') return +v.toFixed(2);
   return +v.toFixed(1);   // in, °F, EF
 };
@@ -698,7 +704,7 @@ BOB.SNOW_LAKE_GAIN = 1.1;
 //   - col.boost: the Challenge Mode level boost (1 = none, the sandbox default).
 //   - megastorm: over a `mega` region (Continental) storm dynamics multiply the event again,
 //     up to 1 + MEGA_GAIN. An ordinary column gets nothing, same as everywhere else.
-// Amounts (in, kt) multiply; EF multiplies but stays on its 0-5 scale; temperature gets
+// Amounts (in, mph) multiply; EF multiplies but stays on its 0-5 scale; temperature gets
 // COLD_POWER_DEG colder per +1.0 of power.
 BOB.MEGA_GAIN = 2;
 BOB.COLD_POWER_DEG = 20;
@@ -748,8 +754,8 @@ BOB.forecast = function(col, diag, cls){
       return { type, unit:'EF', value:fin('EF',val), label:'Tornado potential (EF)' };
     }
     case 'highwind': {
-      const val = 20 + diag.windPot*0.9;
-      return { type, unit:'kt', value:fin('kt',val), label:'Peak gust' };
+      const val = (20 + diag.windPot*0.9) * 1.15078;   // engine works in kt; gusts are reported in mph
+      return { type, unit:'mph', value:fin('mph',val), label:'Peak gust' };
     }
     case 'coldoutbreak': {
       const val = col.levels.eye.t - 6*diag.soilFreeze;
@@ -763,7 +769,7 @@ BOB.forecast = function(col, diag, cls){
 // The envelope is monotonic in SEVERITY, not in raw value: at(pct) always runs from the
 // Big Bust end (pct 0.05) to the Big Blow end (pct 0.95), so a higher pct is always the
 // bigger event. `lo` is the bust end and `hi` the blow end.
-//   - Amount events (in/kt/EF): bust = less, blow = more. Bounded at 0.
+//   - Amount events (in/mph/EF): bust = less, blow = more. Bounded at 0.
 //   - Temperature (°F, cold outbreak): bust = milder, blow = COLDER. at() therefore
 //     decreases in degrees as pct rises, which keeps BBI, the severity tier and the
 //     narrative all pointing the same way.
@@ -832,7 +838,7 @@ BOB.TIER_PAIRS = {
   ice:  [[0,'Glaze'],[0.1,'Minor'],[0.25,'Damaging'],[0.5,'Crippling'],[1.0,'Catastrophic']],
   rain: [[0,'Light'],[1,'Soaking'],[3,'Heavy'],[6,'Flooding'],[10,'Catastrophic']],
   severe: [[0,'EF0'],[1,'EF1'],[2,'EF2'],[3,'EF3'],[4,'EF4'],[5,'EF5']],
-  wind: [[0,'Breezy'],[35,'Windy'],[50,'High Wind'],[65,'Damaging'],[85,'Extreme']],
+  wind: [[0,'Breezy'],[40,'Windy'],[58,'High Wind'],[75,'Damaging'],[98,'Extreme']],   // mph gusts
   // colder = more severe: thresholds are "at or below"
   cold: [[100,'Chilly'],[32,'Cold'],[10,'Hard Freeze'],[-5,'Arctic'],[-25,'Life-threatening']],
 };
@@ -864,7 +870,7 @@ BOB.severityFor = function(type, value, regionKey){
       return { scale:'EF', index, tier:tiers[ef] };
     }
     case 'highwind': {
-      const {index,tier}=BOB._tier(value, BOB.TIER_PAIRS.wind, 120*cf);
+      const {index,tier}=BOB._tier(value, BOB.TIER_PAIRS.wind, 138*cf);
       return { scale:'Wind', index, tier };
     }
     case 'coldoutbreak': {
